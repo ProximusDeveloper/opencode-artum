@@ -1,6 +1,7 @@
 // Type-only imports: the package has no runtime dependencies, so installing it downloads only this plugin.
 import type { Model, Plugin, Provider } from "@opencode/plugin"
-import { CHAT_PACKAGE, parseCatalog, toModels, type ModelOverlay } from "./catalog.js"
+import { CHAT_PACKAGE, normalizeBaseURL, parseCatalog, toModels, type ModelOverlay } from "./catalog.js"
+import { createRefresh } from "./refresh.js"
 
 const PLUGIN_ID = "artum"
 const PROVIDER_ID = "artum"
@@ -79,13 +80,11 @@ const plugin: Plugin.Plugin = {
       )
     }
 
-    const refresh = async () => {
-      const models = await fetchModels(baseURL)
-      if (JSON.stringify(models) === JSON.stringify(state.models)) return
-      state.models = models
-      await ctx.storage.set(STORAGE_KEY, JSON.parse(JSON.stringify({ baseURL, models })))
-      await ctx.provider.reload()
-    }
+    const refresh = createRefresh(state, {
+      load: () => fetchModels(baseURL),
+      publish: () => ctx.provider.reload(),
+      store: (models) => ctx.storage.set(STORAGE_KEY, JSON.parse(JSON.stringify({ baseURL, models }))),
+    })
 
     // Startup never waits on the network: the catalog loads in the background and refreshes periodically.
     const report = (error: unknown) => console.warn(`[${PLUGIN_ID}] model catalog refresh failed: ${describe(error)}`)
@@ -104,13 +103,6 @@ async function fetchModels(baseURL: string): Promise<ModelOverlay[]> {
   })
   if (!response.ok) throw new Error(`GET /models returned HTTP ${response.status}`)
   return toModels(parseCatalog(await response.json()))
-}
-
-function normalizeBaseURL(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined
-  const url = URL.parse(value.trim())
-  if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) return undefined
-  return `${url.origin}${url.pathname}`.replace(/\/+$/, "")
 }
 
 function describe(error: unknown): string {

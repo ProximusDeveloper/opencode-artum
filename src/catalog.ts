@@ -54,9 +54,23 @@ export const OUTPUT_CAP = 65_536
 /** OpenCode's output limit for models that publish none. */
 const DEFAULT_OUTPUT = 32_000
 
+/** An http(s) gateway URL without query, hash or trailing slashes; undefined for anything else. Works on Node 20. */
+export function normalizeBaseURL(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined
+  let url: URL
+  try {
+    url = new URL(value.trim())
+  } catch {
+    return undefined
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return undefined
+  return `${url.origin}${url.pathname}`.replace(/\/+$/, "")
+}
+
 /** Accepts only a well-formed `{ object: "list", data: [...] }` body; returns entries with a usable string ID. */
 export function parseCatalog(body: unknown): CatalogEntry[] {
   if (typeof body !== "object" || body === null) throw new Error("catalog is not an object")
+  if ((body as { object?: unknown }).object !== "list") throw new Error("catalog is not a list")
   const data = (body as { data?: unknown }).data
   if (!Array.isArray(data)) throw new Error("catalog has no data array")
   return data.filter(
@@ -88,7 +102,8 @@ export function toModel(entry: CatalogEntry): ModelOverlay {
   const codexChatOnly = entry.id.startsWith("codex/") && !responses
   const images =
     !codexChatOnly && (entry.capabilities?.images === true || (entry.input_modalities ?? []).includes("image"))
-  const reasoning = entry.capabilities?.reasoning === true
+  // Only an explicit `false` disables reasoning; an omitted flag defers to the advertised efforts.
+  const reasoning = entry.capabilities?.reasoning !== false
   // The gateway rejects efforts outside a route's profile, so only advertised values become variants. A model
   // without reasoning keeps only an explicit "none".
   const values = efforts(entry).filter((effort) => reasoning || effort === "none")

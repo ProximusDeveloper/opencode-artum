@@ -1,6 +1,22 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { OUTPUT_CAP, RESPONSES_PACKAGE, parseCatalog, toModel, toModels, usesResponses } from "../dist/catalog.js"
+import {
+  OUTPUT_CAP,
+  RESPONSES_PACKAGE,
+  normalizeBaseURL,
+  parseCatalog,
+  toModel,
+  toModels,
+  usesResponses,
+} from "../dist/catalog.js"
+
+test("normalizeBaseURL keeps http(s) gateway URLs and rejects the rest", () => {
+  assert.equal(normalizeBaseURL(" https://ai.artum.app/v1/ "), "https://ai.artum.app/v1")
+  assert.equal(normalizeBaseURL("http://127.0.0.1:8080/v1?x=1#y"), "http://127.0.0.1:8080/v1")
+  assert.equal(normalizeBaseURL("not a url"), undefined)
+  assert.equal(normalizeBaseURL("file:///etc/passwd"), undefined)
+  assert.equal(normalizeBaseURL(42), undefined)
+})
 
 test("codex routes prefer native Responses, other dual-protocol routes stay on Chat", () => {
   const codex = { id: "codex/gpt-6.2-sol", public_protocols: ["chat_completions", "responses"] }
@@ -43,6 +59,12 @@ test("variants come only from advertised efforts, spelled for the selected proto
 
   const unadvertised = toModel({ id: "go/glm-5.3-flash", capabilities: { reasoning: true } })
   assert.deepEqual(unadvertised.variants, [])
+
+  const flagOmitted = toModel({ id: "acme/flagless", reasoning_options: [{ type: "effort", values: ["high"] }] })
+  assert.deepEqual(
+    flagOmitted.variants.map((variant) => variant.id),
+    ["high"],
+  )
 
   const noReasoning = toModel({
     id: "acme/plain",
@@ -104,7 +126,12 @@ test("limits use only a published context window and cap the output reserve", ()
 test("parseCatalog rejects malformed bodies and skips unusable entries", () => {
   assert.throws(() => parseCatalog(null))
   assert.throws(() => parseCatalog({ object: "list" }))
-  const entries = parseCatalog({ data: [{ id: "a/b" }, { id: "" }, { id: 7 }, null, "x", { id: "  " }] })
+  assert.throws(() => parseCatalog({ object: "error", data: [] }))
+  assert.throws(() => parseCatalog({ data: [{ id: "a/b" }] }))
+  const entries = parseCatalog({
+    object: "list",
+    data: [{ id: "a/b" }, { id: "" }, { id: 7 }, null, "x", { id: "  " }],
+  })
   assert.deepEqual(
     entries.map((entry) => entry.id),
     ["a/b"],
