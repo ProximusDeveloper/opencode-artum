@@ -16,6 +16,8 @@ test("normalizeBaseURL keeps http(s) gateway URLs and rejects the rest", () => {
   assert.equal(normalizeBaseURL("http://127.0.0.1:8080/v1?x=1#y"), "http://127.0.0.1:8080/v1")
   assert.equal(normalizeBaseURL("not a url"), undefined)
   assert.equal(normalizeBaseURL("file:///etc/passwd"), undefined)
+  assert.equal(normalizeBaseURL("http://gateway.example/v1"), undefined)
+  assert.equal(normalizeBaseURL("https://user:pass@gateway.example/v1"), undefined)
   assert.equal(normalizeBaseURL(42), undefined)
 })
 
@@ -107,9 +109,9 @@ test("capabilities follow the catalog, and chat-only codex routes are text-only"
   assert.equal("temperature" in unknownSampling.capabilities, false)
 })
 
-test("limits follow the 256K/128K standard profile, lowered to smaller published limits", () => {
+test("limits follow the 272K/128K standard profile, lowered to smaller published limits", () => {
   const standard = { context: STANDARD_CONTEXT, output: STANDARD_OUTPUT }
-  assert.deepEqual(standard, { context: 256_000, output: 128_000 })
+  assert.deepEqual(standard, { context: 272_000, output: 128_000 })
   assert.deepEqual(toModel({ id: "claude/x" }).limit, standard)
   assert.deepEqual(toModel({ id: "kimi", context_length: 1_048_576, max_output_length: 1_048_576 }).limit, standard)
   assert.deepEqual(toModel({ id: "modal/a", context_length: 256_000, max_output_length: 65_536 }).limit, {
@@ -122,6 +124,16 @@ test("limits follow the 256K/128K standard profile, lowered to smaller published
   })
   assert.deepEqual(toModel({ id: "bad", context_length: 0, max_output_length: -5 }).limit, standard)
   assert.deepEqual(toModel({ id: "fraction", context_length: 100_000.7 }).limit, { context: 100_000, output: 100_000 })
+})
+
+test("only Go DeepSeek gets 380K by default, overrides affect listed IDs only", () => {
+  const go = { id: "go/deepseek-v4.1-flash", context_length: 384_000 }
+  assert.equal(toModel(go).limit.context, 380_000)
+  assert.equal(toModel({ ...go, context_length: 200_000 }).limit.context, 200_000)
+  assert.equal(toModel({ ...go, id: "cmd/deepseek-v4.1-flash" }).limit.context, 272_000)
+  const models = toModels([go], { [go.id]: { context: 500_000, output: 80_000 }, missing: { context: 999 } })
+  assert.equal(models.length, 1)
+  assert.deepEqual(models[0].limit, { context: 500_000, output: 80_000 })
 })
 
 test("parseCatalog rejects malformed bodies and skips unusable entries", () => {

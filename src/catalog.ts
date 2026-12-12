@@ -9,7 +9,7 @@
 export const CHAT_PACKAGE = "@opencode/ai/providers/openai-compatible"
 export const RESPONSES_PACKAGE = "@opencode/ai/providers/openai"
 
-/** One entry of the gateway's anonymous catalog. Unknown fields are ignored. */
+/** One published or granted model. Unknown fields are ignored. */
 export interface CatalogEntry {
   readonly id: string
   readonly public_protocols?: readonly string[]
@@ -45,12 +45,8 @@ export interface ModelOverlay {
 
 const ENCRYPTED_REASONING = ["reasoning.encrypted_content"]
 
-/**
- * Artum's standard client profile (docs.artum.app/ai/models): 256K context and 128K output, lowered to a smaller limit
- * the route publishes. The agent replays its whole history on every request, so a larger window spends a token
- * package faster; Kimi K3 and local DeepSeek publish 1M and still get 256K.
- */
-export const STANDARD_CONTEXT = 256_000
+/** Client defaults, not claims about provider capacity. */
+export const STANDARD_CONTEXT = 272_000
 export const STANDARD_OUTPUT = 128_000
 
 /** An http(s) gateway URL without query, hash or trailing slashes; undefined for anything else. Works on Node 20. */
@@ -62,7 +58,8 @@ export function normalizeBaseURL(value: unknown): string | undefined {
   } catch {
     return undefined
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") return undefined
+  if (url.username || url.password) return undefined
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) return undefined
   return `${url.origin}${url.pathname}`.replace(/\/+$/, "")
 }
 
@@ -96,7 +93,7 @@ function efforts(entry: CatalogEntry): string[] {
   return (option?.values ?? []).filter((value): value is string => typeof value === "string" && value !== "")
 }
 
-export function toModel(entry: CatalogEntry): ModelOverlay {
+export function toModel(entry: CatalogEntry, override?: unknown): ModelOverlay {
   const responses = usesResponses(entry)
   const codexChatOnly = entry.id.startsWith("codex/") && !responses
   const images =
@@ -113,8 +110,10 @@ export function toModel(entry: CatalogEntry): ModelOverlay {
       : { reasoningEffort: effort },
   }))
   const sampling = entry.supported_sampling_parameters
-  const context = Math.min(STANDARD_CONTEXT, positive(entry.context_length) ?? STANDARD_CONTEXT)
-  const output = Math.min(STANDARD_OUTPUT, positive(entry.max_output_length) ?? STANDARD_OUTPUT, context)
+  const options = override && typeof override === "object" ? override as Record<string, unknown> : {}
+  const ceiling = entry.id === "go/deepseek-v4.1-flash" ? 380_000 : STANDARD_CONTEXT
+  const context = positive(options.context) ?? Math.min(ceiling, positive(entry.context_length) ?? STANDARD_CONTEXT)
+  const output = Math.min(context, positive(options.output) ?? Math.min(STANDARD_OUTPUT, positive(entry.max_output_length) ?? STANDARD_OUTPUT))
   // Chat routes replay reasoning as `reasoning_content`, as in the owner-validated configuration; Claude routes are
   // left on OpenCode's default there, and Responses routes replay encrypted reasoning instead.
   const reasoningField = !responses && reasoning && !entry.id.startsWith("claude/")
@@ -138,13 +137,13 @@ export function toModel(entry: CatalogEntry): ModelOverlay {
 
 /** A finite positive whole number of tokens, or undefined. */
 function positive(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 1 ? Math.floor(value) : undefined
+  return typeof value === "number" && Number.isFinite(value) && value >= 1 && value <= Number.MAX_SAFE_INTEGER ? Math.floor(value) : undefined
 }
 
-export function toModels(entries: readonly CatalogEntry[]): ModelOverlay[] {
+export function toModels(entries: readonly CatalogEntry[], limits?: Record<string, unknown>): ModelOverlay[] {
   const seen = new Set<string>()
   return entries
     .filter((entry) => !seen.has(entry.id) && seen.add(entry.id))
-    .map(toModel)
+    .map((entry) => toModel(entry, limits?.[entry.id]))
     .toSorted((a, b) => a.id.localeCompare(b.id))
 }

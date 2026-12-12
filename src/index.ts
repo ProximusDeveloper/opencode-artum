@@ -38,7 +38,8 @@ function modelInfo(overlay: ModelOverlay): Model.Info {
 const plugin: Plugin.Plugin = {
   id: PLUGIN_ID,
   async setup(ctx) {
-    const baseURL = normalizeBaseURL(ctx.options.baseURL) ?? DEFAULT_BASE_URL
+    const baseURL = normalizeBaseURL(ctx.options.baseURL ?? DEFAULT_BASE_URL)
+    if (!baseURL) throw new Error("Artum requires HTTPS or a loopback gateway URL")
 
     // The last successful catalog is kept, so models stay listed while the gateway is unreachable or on startup.
     const cached = (await ctx.storage.get(STORAGE_KEY).catch(() => undefined)) as StoredCatalog | undefined
@@ -80,7 +81,7 @@ const plugin: Plugin.Plugin = {
     }
 
     const refresh = createRefresh(state, {
-      load: () => fetchModels(baseURL),
+      load: () => fetchModels(baseURL, ctx.options.limits),
       publish: () => ctx.provider.reload(),
       store: (models) => ctx.storage.set(STORAGE_KEY, JSON.parse(JSON.stringify({ baseURL, models }))),
     })
@@ -95,13 +96,13 @@ const plugin: Plugin.Plugin = {
 
 export default plugin
 
-async function fetchModels(baseURL: string): Promise<ModelOverlay[]> {
+async function fetchModels(baseURL: string, limits?: Record<string, unknown>): Promise<ModelOverlay[]> {
   const response = await fetch(`${baseURL}/models`, {
     headers: { accept: "application/json" },
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   })
   if (!response.ok) throw new Error(`GET /models returned HTTP ${response.status}`)
-  return toModels(parseCatalog(await response.json()))
+  return toModels(parseCatalog(await response.json()), limits)
 }
 
 function describe(error: unknown): string {
