@@ -1,0 +1,123 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { OUTPUT_CAP, RESPONSES_PACKAGE, parseCatalog, toModel, toModels, usesResponses } from "../dist/catalog.js"
+
+test("codex routes prefer native Responses, other dual-protocol routes stay on Chat", () => {
+  const codex = { id: "codex/gpt-6.2-sol", public_protocols: ["chat_completions", "responses"] }
+  const claude = { id: "claude/claude-opus-5-5", public_protocols: ["chat_completions", "responses"] }
+  const responsesOnly = { id: "acme/responses-only", public_protocols: ["responses"] }
+  const chatOnly = { id: "moonshotai/Kimi-K3", public_protocols: ["chat_completions"] }
+  assert.equal(usesResponses(codex), true)
+  assert.equal(usesResponses(claude), false)
+  assert.equal(usesResponses(responsesOnly), true)
+  assert.equal(usesResponses(chatOnly), false)
+  assert.equal(toModel(codex).package, RESPONSES_PACKAGE)
+  assert.equal(toModel(claude).package, undefined)
+})
+
+test("variants come only from advertised efforts, spelled for the selected protocol", () => {
+  const efforts = [{ type: "effort", values: ["low", "high"] }]
+  const chat = toModel({
+    id: "zai/glm-5.3",
+    public_protocols: ["chat_completions", "responses"],
+    capabilities: { reasoning: true },
+    reasoning_options: efforts,
+  })
+  assert.deepEqual(chat.variants, [
+    { id: "low", settings: { reasoningEffort: "low" } },
+    { id: "high", settings: { reasoningEffort: "high" } },
+  ])
+  assert.deepEqual(chat.compatibility, { reasoningField: "reasoning_content" })
+
+  const responses = toModel({
+    id: "codex/gpt-6-sol",
+    public_protocols: ["chat_completions", "responses"],
+    capabilities: { reasoning: true },
+    reasoning_options: efforts,
+  })
+  assert.deepEqual(responses.variants[0], {
+    id: "low",
+    settings: { reasoningEffort: "low", reasoningSummary: "auto", include: ["reasoning.encrypted_content"] },
+  })
+  assert.equal(responses.compatibility, undefined)
+
+  const unadvertised = toModel({ id: "go/glm-5.3-flash", capabilities: { reasoning: true } })
+  assert.deepEqual(unadvertised.variants, [])
+
+  const noReasoning = toModel({
+    id: "acme/plain",
+    capabilities: { reasoning: false },
+    reasoning_options: [{ type: "effort", values: ["none", "high"] }],
+  })
+  assert.deepEqual(
+    noReasoning.variants.map((variant) => variant.id),
+    ["none"],
+  )
+  assert.equal(noReasoning.compatibility, undefined)
+})
+
+test("claude chat routes keep OpenCode's default reasoning field", () => {
+  const model = toModel({ id: "claude/claude-opus-5-5", capabilities: { reasoning: true } })
+  assert.equal(model.compatibility, undefined)
+})
+
+test("capabilities follow the catalog, and chat-only codex routes are text-only", () => {
+  const vision = toModel({ id: "zai/glm-5.3", capabilities: { tools: true, images: true } })
+  assert.deepEqual(vision.capabilities, { tools: true, input: ["text", "image"], output: ["text"] })
+
+  const modalities = toModel({ id: "modal/qwen", input_modalities: ["text", "image"] })
+  assert.deepEqual(modalities.capabilities.input, ["text", "image"])
+
+  const noTools = toModel({ id: "acme/no-tools", capabilities: { tools: false } })
+  assert.equal(noTools.capabilities.tools, false)
+
+  const codexChat = toModel({
+    id: "codex/limited",
+    public_protocols: ["chat_completions"],
+    capabilities: { images: true },
+  })
+  assert.deepEqual(codexChat.capabilities.input, ["text"])
+
+  const noTemperature = toModel({ id: "claude/x", supported_sampling_parameters: ["max_tokens", "stop"] })
+  assert.equal(noTemperature.capabilities.temperature, false)
+  const unknownSampling = toModel({ id: "codex/x" })
+  assert.equal("temperature" in unknownSampling.capabilities, false)
+})
+
+test("limits use only a published context window and cap the output reserve", () => {
+  assert.equal(toModel({ id: "claude/x" }).limit, undefined)
+  assert.deepEqual(toModel({ id: "modal/a", context_length: 256_000, max_output_length: 65_536 }).limit, {
+    context: 256_000,
+    output: 65_536,
+  })
+  assert.deepEqual(toModel({ id: "kimi", context_length: 1_048_576, max_output_length: 1_048_576 }).limit, {
+    context: 1_048_576,
+    output: OUTPUT_CAP,
+  })
+  assert.deepEqual(toModel({ id: "small", context_length: 8_000, max_output_length: 8_000 }).limit, {
+    context: 8_000,
+    output: 4_000,
+  })
+  assert.deepEqual(toModel({ id: "no-output", context_length: 256_000 }).limit, { context: 256_000, output: 32_000 })
+})
+
+test("parseCatalog rejects malformed bodies and skips unusable entries", () => {
+  assert.throws(() => parseCatalog(null))
+  assert.throws(() => parseCatalog({ object: "list" }))
+  const entries = parseCatalog({ data: [{ id: "a/b" }, { id: "" }, { id: 7 }, null, "x", { id: "  " }] })
+  assert.deepEqual(
+    entries.map((entry) => entry.id),
+    ["a/b"],
+  )
+})
+
+test("toModels de-duplicates and sorts by route ID", () => {
+  const models = toModels([{ id: "z/m" }, { id: "a/m" }, { id: "z/m" }])
+  assert.deepEqual(
+    models.map((model) => [model.id, model.modelID, model.name]),
+    [
+      ["a/m", "a/m", "a/m"],
+      ["z/m", "z/m", "z/m"],
+    ],
+  )
+})
