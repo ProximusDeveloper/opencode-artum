@@ -1,8 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
-  OUTPUT_CAP,
   RESPONSES_PACKAGE,
+  STANDARD_CONTEXT,
+  STANDARD_OUTPUT,
   normalizeBaseURL,
   parseCatalog,
   toModel,
@@ -106,21 +107,21 @@ test("capabilities follow the catalog, and chat-only codex routes are text-only"
   assert.equal("temperature" in unknownSampling.capabilities, false)
 })
 
-test("limits use only a published context window and cap the output reserve", () => {
-  assert.equal(toModel({ id: "claude/x" }).limit, undefined)
+test("limits follow the 256K/128K standard profile, lowered to smaller published limits", () => {
+  const standard = { context: STANDARD_CONTEXT, output: STANDARD_OUTPUT }
+  assert.deepEqual(standard, { context: 256_000, output: 128_000 })
+  assert.deepEqual(toModel({ id: "claude/x" }).limit, standard)
+  assert.deepEqual(toModel({ id: "kimi", context_length: 1_048_576, max_output_length: 1_048_576 }).limit, standard)
   assert.deepEqual(toModel({ id: "modal/a", context_length: 256_000, max_output_length: 65_536 }).limit, {
     context: 256_000,
     output: 65_536,
   })
-  assert.deepEqual(toModel({ id: "kimi", context_length: 1_048_576, max_output_length: 1_048_576 }).limit, {
-    context: 1_048_576,
-    output: OUTPUT_CAP,
-  })
-  assert.deepEqual(toModel({ id: "small", context_length: 8_000, max_output_length: 8_000 }).limit, {
+  assert.deepEqual(toModel({ id: "small", context_length: 8_000, max_output_length: 16_000 }).limit, {
     context: 8_000,
-    output: 4_000,
+    output: 8_000,
   })
-  assert.deepEqual(toModel({ id: "no-output", context_length: 256_000 }).limit, { context: 256_000, output: 32_000 })
+  assert.deepEqual(toModel({ id: "bad", context_length: 0, max_output_length: -5 }).limit, standard)
+  assert.deepEqual(toModel({ id: "fraction", context_length: 100_000.7 }).limit, { context: 100_000, output: 100_000 })
 })
 
 test("parseCatalog rejects malformed bodies and skips unusable entries", () => {

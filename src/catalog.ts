@@ -40,19 +40,18 @@ export interface ModelOverlay {
   }
   readonly compatibility?: { readonly reasoningField: string }
   readonly variants: { readonly id: string; readonly settings: Record<string, unknown> }[]
-  readonly limit?: { readonly context: number; readonly output: number }
+  readonly limit: { readonly context: number; readonly output: number }
 }
 
 const ENCRYPTED_REASONING = ["reasoning.encrypted_content"]
 
 /**
- * OpenCode sends the model's output limit as `max_tokens`, and the gateway reserves budget for that many output
- * tokens per request. A published maximum (Kimi K3 advertises its whole 1M window) would hold a large reserve for
- * every step, so the advertised limit is capped here; 64K matches the gateway's other coding routes.
+ * Artum's standard client profile (docs.artum.app/ai/models): 256K context and 128K output, lowered to a smaller limit
+ * the route publishes. The agent replays its whole history on every request, so a larger window spends a token
+ * package faster; Kimi K3 and local DeepSeek publish 1M and still get 256K.
  */
-export const OUTPUT_CAP = 65_536
-/** OpenCode's output limit for models that publish none. */
-const DEFAULT_OUTPUT = 32_000
+export const STANDARD_CONTEXT = 256_000
+export const STANDARD_OUTPUT = 128_000
 
 /** An http(s) gateway URL without query, hash or trailing slashes; undefined for anything else. Works on Node 20. */
 export function normalizeBaseURL(value: unknown): string | undefined {
@@ -114,7 +113,8 @@ export function toModel(entry: CatalogEntry): ModelOverlay {
       : { reasoningEffort: effort },
   }))
   const sampling = entry.supported_sampling_parameters
-  const context = entry.context_length
+  const context = Math.min(STANDARD_CONTEXT, positive(entry.context_length) ?? STANDARD_CONTEXT)
+  const output = Math.min(STANDARD_OUTPUT, positive(entry.max_output_length) ?? STANDARD_OUTPUT, context)
   // Chat routes replay reasoning as `reasoning_content`, as in the owner-validated configuration; Claude routes are
   // left on OpenCode's default there, and Responses routes replay encrypted reasoning instead.
   const reasoningField = !responses && reasoning && !entry.id.startsWith("claude/")
@@ -132,28 +132,13 @@ export function toModel(entry: CatalogEntry): ModelOverlay {
     },
     ...(reasoningField ? { compatibility: { reasoningField: "reasoning_content" } } : {}),
     variants,
-    // Only a published context window is used; otherwise OpenCode keeps its defaults (200K context, 32K output).
-    // The output limit also leaves at least half the window for the prompt.
-    ...(isPositive(context)
-      ? {
-          limit: {
-            context,
-            output: Math.max(
-              1,
-              Math.min(
-                isPositive(entry.max_output_length) ? entry.max_output_length : DEFAULT_OUTPUT,
-                OUTPUT_CAP,
-                Math.floor(context / 2),
-              ),
-            ),
-          },
-        }
-      : {}),
+    limit: { context, output },
   }
 }
 
-function isPositive(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
+/** A finite positive whole number of tokens, or undefined. */
+function positive(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 1 ? Math.floor(value) : undefined
 }
 
 export function toModels(entries: readonly CatalogEntry[]): ModelOverlay[] {

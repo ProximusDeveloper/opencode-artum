@@ -30,6 +30,8 @@ Never paste the key into a chat message: chat messages are sent to the model.
   starts, and refreshes it every 30 minutes.
 - Picks the right wire protocol per model: native Responses for `codex/…` routes, Chat Completions for the rest, with
   the reasoning levels each route supports as model variants.
+- Applies Artum's standard client profile: 256K context and 128K output, lowered to any smaller limit a route
+  publishes.
 - Updates itself: with `@latest`, OpenCode checks for a new version on startup and every 24 hours.
 
 The catalog lists every published model. If your key is not granted a model, requests to it fail with a 403 from the

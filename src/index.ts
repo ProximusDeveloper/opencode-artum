@@ -31,7 +31,6 @@ function modelInfo(overlay: ModelOverlay): Model.Info {
     cost: [],
     status: "active",
     enabled: true,
-    limit: { context: 200_000, output: 32_000 },
     ...overlay,
   } as unknown as Model.Info
 }
