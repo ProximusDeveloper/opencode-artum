@@ -8,12 +8,7 @@ function harness(initial, catalogs, fail = {}) {
   const state = { models: initial }
   const calls = { publish: 0, store: [] }
   const queue = [...catalogs]
-  const refresh = createRefresh(state, {
-    load: async () => {
-      const next = queue.shift()
-      if (next instanceof Error) throw next
-      return next
-    },
+  const reconcile = createRefresh(state, {
     publish: async () => {
       calls.publish++
       if (fail.publish?.()) throw new Error("reload failed")
@@ -23,23 +18,13 @@ function harness(initial, catalogs, fail = {}) {
       calls.store.push(models.map((m) => m.id))
     },
   })
-  return { state, calls, refresh }
+  return { state, calls, refresh: () => reconcile(queue.shift()) }
 }
 
 test("an unchanged catalog publishes and stores nothing", async () => {
   const h = harness([model("a")], [[model("a")]])
   await h.refresh()
   assert.deepEqual(h.calls, { publish: 0, store: [] })
-})
-
-test("a load failure keeps the cached models", async () => {
-  const h = harness([model("a")], [new Error("offline")])
-  await assert.rejects(h.refresh())
-  assert.deepEqual(
-    h.state.models.map((m) => m.id),
-    ["a"],
-  )
-  assert.equal(h.calls.publish, 0)
 })
 
 test("a failed publish is retried when the next catalog is the same", async () => {

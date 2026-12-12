@@ -1,8 +1,6 @@
 import type { ModelOverlay } from "./catalog.js"
 
 export interface RefreshSteps {
-  /** Loads the current catalog; a rejection leaves everything as it was. */
-  readonly load: () => Promise<ModelOverlay[]>
   /** Republishes the provider after `models` changed. */
   readonly publish: () => Promise<void>
   /** Persists the catalog for the next start. */
@@ -15,8 +13,7 @@ export interface RefreshSteps {
  */
 export function createRefresh(state: { models: ModelOverlay[] }, steps: RefreshSteps) {
   const done = { published: JSON.stringify(state.models), stored: JSON.stringify(state.models) }
-  return async () => {
-    const models = await steps.load()
+  return async (models: ModelOverlay[]) => {
     const next = JSON.stringify(models)
     if (next !== done.published) {
       state.models = models

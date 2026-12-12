@@ -26,34 +26,44 @@ Never paste the key into a chat message: chat messages are sent to the model.
 ## What it does
 
 - Adds **Artum AI** to `/connect` with an API-key prompt. The key is stored by OpenCode itself, like any other provider.
-- Loads the model list from the public `https://ai.artum.app/v1/models` catalog, keeps the last list for offline
-  starts, and refreshes it every 30 minutes.
+- Reads the active connection from OpenCode and sends its Bearer key to `https://ai.artum.app/v1/models`.
+  Refreshes on connection changes and every 30 minutes. The offline cache stores model settings and a
+  key-specific SHA-256 digest, not the key. A rejected credential clears the list.
 - Picks the right wire protocol per model: native Responses for `codex/…` routes, Chat Completions for the rest, with
   the reasoning levels each route supports as model variants.
-- Applies Artum's standard client profile: 256K context and 128K output, lowered to any smaller limit a route
-  publishes.
+- Defaults to 272,000 context and 128,000 output, respecting smaller published values.
+  `go/deepseek-v4.1-flash` allows up to 380,000 context when advertised.
 - Updates itself: with `@latest`, OpenCode checks for a new version on startup and every 24 hours.
 
-The catalog lists every published model. If your key is not granted a model, requests to it fail with a 403 from the
-gateway.
+The anonymous catalog is for browsing. The plugin lists only granted models. A model can be temporarily
+unavailable, or a grant may change before the next refresh. The gateway checks access again on every request.
 
 ## Options
 
 The key can also come from the `ARTUM_API_KEY` environment variable of the OpenCode server. To point the plugin at a
-different gateway, pass `baseURL`:
+different gateway, pass `baseURL` only if you trust it with your key. Use HTTPS (HTTP only for loopback).
+The gateway must mark authenticated catalogs with `X-Artum-Catalog: key`. Override individual client budgets
+with `limits`, keyed by exact catalog ID without the `artum/` prefix:
 
 ```jsonc
 {
-  "plugins": [{ "package": "opencode-artum@latest", "options": { "baseURL": "https://ai.artum.app/v1" } }],
+  "plugins": [{
+    "package": "opencode-artum@latest",
+    "options": {
+      "baseURL": "https://ai.artum.app/v1",
+      "limits": { "codex/gpt-6.3-astra": { "context": 200000, "output": 32000 } }
+    }
+  }]
 }
 ```
 
-If you previously added an `artum` provider by hand in `opencode.json`, remove that block so the plugin's catalog is
+Overrides survive refresh, cannot add models or increase server limits, and may spend your package faster.
+Codex output is a planning budget only. If you added an `artum` provider by hand in `opencode.json`, remove that block so the plugin's catalog is
 used.
 
 ## Requirements
 
-OpenCode 2.x.
+OpenCode V2 (tested with 2.5.1).
 
 ## Development
 

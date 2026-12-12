@@ -1,6 +1,6 @@
 {
   "name": "opencode-artum",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Artum AI provider for OpenCode: install, paste your API key in /connect, pick a model.",
   "type": "module",
   "exports": {
