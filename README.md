@@ -29,6 +29,9 @@ Never paste the key into a chat message: chat messages are sent to the model.
 - Reads the active connection from OpenCode and sends its Bearer key to `https://ai.artum.app/v1/models`.
   Refreshes on connection changes and every 30 minutes. The offline cache stores model settings and a
   key-specific SHA-256 digest, not the key. A rejected credential clears the list.
+- Shows the gateway's `display_name` in the picker. On older catalogs it formats the public ID:
+  `claude/claude-opus-5-5` becomes **Claude Opus 5.5**. Selectors, requests and limit overrides still use
+  the original ID, even if two models share a name.
 - Picks the right wire protocol per model: native Responses for `codex/…` routes, Chat Completions for the rest, with
   the reasoning levels each route supports as model variants.
 - Defaults to 272,000 context and 128,000 output, respecting smaller published values.
