@@ -12,6 +12,7 @@ export const RESPONSES_PACKAGE = "@opencode/ai/providers/openai"
 /** One published or granted model. Unknown fields are ignored. */
 export interface CatalogEntry {
   readonly id: string
+  readonly display_name?: string
   readonly public_protocols?: readonly string[]
   readonly capabilities?: {
     readonly tools?: boolean
@@ -93,6 +94,33 @@ function efforts(entry: CatalogEntry): string[] {
   return (option?.values ?? []).filter((value): value is string => typeof value === "string" && value !== "")
 }
 
+const families = new Map([
+  ["gpt", "GPT"], ["glm", "GLM"], ["deepseek", "DeepSeek"], ["kimi", "Kimi"], ["qwen", "Qwen"], ["ai", "AI"],
+])
+
+/** Legacy gateways send only the public route ID. Never derive an ID from this label. */
+export function modelName({ id, display_name }: CatalogEntry): string {
+  if (typeof display_name === "string" && display_name.trim() && !/\p{Cc}/u.test(display_name)) {
+    return display_name.trim()
+  }
+  const slug = id.split("/").at(-1) ?? id
+  const name = slug
+    .replace(/^(claude[-_][a-z]+[-_]\d+)[-_](\d{1,2})(?=$|[-_])/i, "$1.$2")
+    .replace(/^(gpt|glm)[-_](\d)/i, "$1$2")
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((word) => {
+      const versioned = /^(gpt|glm|deepseek|kimi|qwen)(\d[\d.]*)$/i.exec(word)
+      if (versioned) {
+        const family = versioned[1]!.toLowerCase()
+        return `${families.get(family)}${family === "gpt" || family === "glm" ? "-" : " "}${versioned[2]}`
+      }
+      return families.get(word.toLowerCase()) ?? word.charAt(0).toUpperCase() + word.slice(1)
+    })
+    .join(" ")
+  return name || id
+}
+
 export function toModel(entry: CatalogEntry, override?: unknown): ModelOverlay {
   const responses = usesResponses(entry)
   const codexChatOnly = entry.id.startsWith("codex/") && !responses
@@ -120,8 +148,7 @@ export function toModel(entry: CatalogEntry, override?: unknown): ModelOverlay {
   return {
     id: entry.id,
     modelID: entry.id,
-    // The gateway's route ID, as the portal shows it: unique across routes that serve the same upstream model.
-    name: entry.id,
+    name: modelName(entry),
     ...(responses ? { package: RESPONSES_PACKAGE } : {}),
     capabilities: {
       tools: entry.capabilities?.tools !== false,

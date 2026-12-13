@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import type { Plugin } from "@opencode/plugin"
-import { parseCatalog, toModels, type ModelOverlay } from "./catalog.js"
+import { modelName, parseCatalog, toModels, type ModelOverlay } from "./catalog.js"
 import { createRefresh } from "./refresh.js"
 
 const REFRESH_MS = 30 * 60 * 1000
@@ -58,16 +58,17 @@ export function discovery(ctx: Plugin.Context, baseURL: string, integrationID: s
     if (!active || stale()) return
     const { digest } = active
     if (!reconcile) {
-      const cached = await ctx.storage.get(CACHE).catch(() => undefined) as { digest?: string; models?: ModelOverlay[] } | undefined
+      const cached = await ctx.storage.get(CACHE).catch(() => undefined) as { digest?: string; models?: ModelOverlay[]; named?: boolean } | undefined
       if (stale()) return
       if (cached?.digest === digest && Array.isArray(cached.models)) {
-        state.models = cached.models
+        // 0.2.0 stored only technical IDs in the name field, including for offline startup.
+        state.models = cached.named ? cached.models : cached.models.map((m) => ({ ...m, name: modelName(m) }))
         await publish()
       }
       if (stale()) return
       reconcile = createRefresh(state, {
         publish,
-        store: (models) => ctx.storage.set(CACHE, JSON.parse(JSON.stringify({ digest, models }))),
+        store: (models) => ctx.storage.set(CACHE, JSON.parse(JSON.stringify({ digest, models, named: true }))),
       })
     }
     const timeout = setTimeout(() => request.abort(), 15_000)

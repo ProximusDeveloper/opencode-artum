@@ -50,6 +50,29 @@ test("offline data is scoped to the resolved key, including env key rotation", a
   assert.equal(fetch.mock.callCount(), 3)
 })
 
+test("offline startup formats legacy IDs and a name-only refresh updates the same model", async (t) => {
+  const f = fixture()
+  const id = "claude/claude-opus-5-5"
+  const fetch = t.mock.method(globalThis, "fetch", async () => reply(id))
+  await f.open().refresh()
+  delete f.cached().named
+  f.cached().models[0].name = id
+  fetch.mock.mockImplementation(async () => { throw new Error("offline") })
+  const catalog = f.open()
+  await assert.rejects(catalog.refresh())
+  assert.equal(catalog.state.models[0].name, "Claude Opus 5.5")
+  fetch.mock.mockImplementation(async () => Response.json({
+    object: "list", data: [{ id, display_name: "Custom Opus" }],
+  }, { headers: { "x-artum-catalog": "key" } }))
+  await catalog.refresh()
+  assert.equal(catalog.state.models[0].name, "Custom Opus")
+  assert.equal(catalog.state.models[0].modelID, id)
+  fetch.mock.mockImplementation(async () => { throw new Error("offline") })
+  const restart = f.open()
+  await assert.rejects(restart.refresh())
+  assert.equal(restart.state.models[0].name, "Custom Opus")
+})
+
 test("rejection, missing keyed marker and empty grants clear a previously valid list", async (t) => {
   const f = fixture()
   const catalog = f.open()
