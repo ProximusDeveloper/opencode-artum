@@ -151,13 +151,39 @@ test("parseCatalog rejects malformed bodies and skips unusable entries", () => {
   )
 })
 
-test("toModels de-duplicates and sorts by route ID", () => {
+test("the server can rename any model without changing its identity, limits or wire settings", () => {
+  const entry = { id: "codex/gpt-6.3-astra", public_protocols: ["responses"] }
+  const automatic = toModel(entry)
+  assert.deepEqual(toModel({ ...entry, display_name: "  Editorial Pro  " }), { ...automatic, name: "Editorial Pro" })
+  for (const display_name of [null, 42, "  ", "bad\nlabel"]) {
+    assert.deepEqual(toModel({ ...entry, display_name }), automatic)
+  }
+})
+
+test("catalogs without display_name get readable labels, not rewritten IDs", () => {
+  for (const [id, name] of [
+    ["claude/claude-opus-5-5", "Claude Opus 5.5"],
+    ["claude/claude-fable-5-2", "Claude Fable 5.2"],
+    ["codex/gpt-6.3-astra", "GPT-6.3 Astra"],
+    ["codex/gpt-6.2-sol", "GPT-6.2 Sol"],
+    ["go/deepseek-v4.1-flash", "DeepSeek V4.1 Flash"],
+    ["go/glm-5.3", "GLM-5.3"],
+    ["modal/glm-5.3-flash-uncensored", "GLM-5.3 Flash Uncensored"],
+    ["custom/nested/variant-5-2", "Variant 5 2"],
+    ["go/---", "go/---"],
+  ]) {
+    const model = toModel({ id })
+    assert.deepEqual([model.id, model.modelID, model.name], [id, id, name])
+  }
+})
+
+test("toModels de-duplicates and sorts by route ID even with identical labels", () => {
   const models = toModels([{ id: "z/m" }, { id: "a/m" }, { id: "z/m" }])
   assert.deepEqual(
     models.map((model) => [model.id, model.modelID, model.name]),
     [
-      ["a/m", "a/m", "a/m"],
-      ["z/m", "z/m", "z/m"],
+      ["a/m", "a/m", "M"],
+      ["z/m", "z/m", "M"],
     ],
   )
 })
